@@ -346,6 +346,7 @@ function vTrack(o) {
       <div class="card"><div class="rowline"><span>From</span><b>${esc(o.pickup)}</b></div><div class="rowline"><span>To</span><b>${esc(o.dropoff)}</b></div>${o.receiver_name ? `<div class="rowline"><span>Receiver</span><b>${esc(o.receiver_name)}</b></div>` : ""}${o.details ? `<div class="rowline"><span>Note</span><b>${esc(o.details)}</b></div>` : ""}</div>
       ${o.status === "picked_up" || o.status === "on_the_way" ? `<button class="btn btn-green" data-act="received" data-code="${esc(o.code)}">${o.service === "ride" ? "I have arrived safely" : "I have received my order"}</button>` : ""}
       ${o.status === "delivered" ? `<a class="btn btn-green" href="#/delivered/${esc(o.code)}">Rate your rider</a>` : ""}
+      ${(o.status === "placed" || o.status === "accepted") && (!o.shop || (o.merchant_status === "pending" && !o.shop.paid)) ? `<button class="btn btn-ghost" style="color:#B3261E;border-color:#B3261E" data-act="cancelorder" data-code="${esc(o.code)}" data-rider="${o.rider ? 1 : 0}">Cancel this order</button>` : ""}
       <a class="btn btn-ghost" href="https://wa.me/${intl(OP.phone)}?text=${encodeURIComponent("Hello " + OP.name + ", order " + o.code)}" target="_blank" rel="noopener">Need help? WhatsApp us</a>
     </div></div>`;
 }
@@ -495,14 +496,15 @@ function vDispatch() {
             <div class="stile" style="width:48px;height:48px;background:#fff;border:1px solid var(--border)">${safeImg(o.logo_url) ? `<img src="${esc(safeImg(o.logo_url))}" alt="" style="object-fit:contain">` : `<span class="ini" style="font-size:18px">${esc(initials(o.name))}</span>`}</div>
             <label class="btn btn-ghost btn-sm" style="cursor:pointer">${safeImg(o.logo_url) ? "Change logo" : "Add logo"}<input type="file" accept="image/*" data-file="oplogo" data-id="${o.id}" hidden></label></div>
           <div class="d-row"><button class="btn btn-green btn-sm" data-act="opsave" data-id="${o.id}">Save details</button><button class="btn btn-ghost btn-sm" data-act="opstatus" data-id="${o.id}" data-v="${o.status === "active" ? "paused" : "active"}">${o.status === "active" ? "Pause operator" : "Resume operator"}</button><a class="btn btn-ghost btn-sm" href="?op=${esc(o.slug)}" target="_blank" rel="noopener">Open their app</a></div>
-          <div class="d-row"><input class="input d-input" id="op-staff-${o.id}" type="email" placeholder="Add staff email" style="flex:1;min-width:160px"><button class="btn btn-ghost btn-sm" data-act="opstaff" data-id="${o.id}">Add staff</button></div></div>`; }).join("") || '<div class="small">Loading…</div>'}</div>`;
+          <div class="d-row"><input class="input d-input" id="op-staff-${o.id}" type="email" placeholder="Add staff email" style="flex:1;min-width:160px"><input class="input d-input" id="op-staffp-${o.id}" type="text" placeholder="Password" style="flex:1;min-width:120px" autocomplete="off"><button class="btn btn-ghost btn-sm" data-act="opstaff" data-id="${o.id}">Add staff</button></div></div>`; }).join("") || '<div class="small">Loading…</div>'}</div>`;
   } else if (D.tab === "team") {
     body = `<div class="small">A <b>dispatcher</b> is an officer who runs the day: they see orders, assign riders, and mark orders Picked up, On the way and Completed. They cannot see customers, shops, agents, money, places or settings, and cannot cancel orders.</div>
       <div class="d-order" style="margin-top:12px"><div class="sec">Add a dispatcher</div>
-        <div class="note blue"><div><b>Step 1.</b> In Supabase open <b>Authentication</b>, then <b>Users</b>, then <b>Add user</b>. Type their email and a password, and tick <b>Auto Confirm User</b>. <b>Step 2.</b> Type the same email here and tap Add.</div></div>
+        <div class="note blue"><div>Type their name, email and a password, then tap Add. Tell them the email and password. They sign in with those on the Account page.</div></div>
         <div class="d-row"><input class="input d-input" id="tdN" placeholder="Name" style="flex:1;min-width:130px"><input class="input d-input" id="tdE" type="email" placeholder="Their email" style="flex:1;min-width:160px"></div>
+        <div class="d-row"><input class="input d-input" id="tdP" type="text" placeholder="Password (at least 6 letters or numbers)" style="flex:1;min-width:160px" autocomplete="off"></div>
         <button class="btn btn-green btn-sm" data-act="adddisp">Add dispatcher</button></div>
-      <div class="d-grid" style="margin-top:12px">${(D.team || []).map((t) => `<div class="d-order"><div class="d-row" style="justify-content:space-between"><b>${esc(t.name || "Dispatcher")}</b><button class="btn btn-ghost btn-sm" style="color:#B3261E;border-color:#B3261E" data-act="deldisp" data-id="${esc(t.email)}">Remove</button></div><div class="t2">${esc(t.email)} · added ${new Date(t.created_at).toLocaleDateString("en-GB")}</div></div>`).join("") || '<div class="small">No dispatchers yet.</div>'}</div>`;
+      <div class="d-grid" style="margin-top:12px">${(D.team || []).map((t) => `<div class="d-order"><div class="d-row" style="justify-content:space-between"><b>${esc(t.name || "Dispatcher")}</b><button class="btn btn-ghost btn-sm" style="color:#B3261E;border-color:#B3261E" data-act="deldisp" data-id="${esc(t.email)}">Remove</button></div><div class="t2">${esc(t.email)} · added ${new Date(t.created_at).toLocaleDateString("en-GB")}</div><div class="d-row"><input class="input d-input" id="dp-${esc(t.email)}" type="text" placeholder="New password" style="flex:1;min-width:130px" autocomplete="off"><button class="btn btn-ghost btn-sm" data-act="disppw" data-id="${esc(t.email)}">Set password</button></div></div>`).join("") || '<div class="small">No dispatchers yet.</div>'}</div>`;
   } else if (D.tab === "places") {
     body = `<div class="small">These places show as suggestions in the From and To boxes. Add places as you discover them. Customers can still type any other place.</div>
       <div class="d-order" style="margin-top:12px"><div class="sec">Add places</div><textarea class="input d-input" id="plN" rows="4" placeholder="One place per line, for example:&#10;Mumbwa Main Market&#10;Mumbwa Hospital"></textarea>
@@ -1042,6 +1044,10 @@ $app.addEventListener("click", async (e) => {
     if (!twice("r" + el.dataset.code, "Tap the button again to confirm")) return;
     try { await rpc("deli_confirm_received", { p_code: el.dataset.code }); toast("Thank you!"); location.hash = "#/delivered/" + el.dataset.code; } catch (err) { toast(err.message); }
   }
+  else if (a === "cancelorder") {
+    if (!twice("co" + el.dataset.code, el.dataset.rider === "1" ? "A rider is already on the way. You may have to pay the rider for the trip. Tap again to cancel" : "Tap again to cancel this order")) return;
+    try { await rpc("deli_customer_cancel", { p_code: el.dataset.code }); toast("Your order is cancelled"); lastSig = ""; render(true); } catch (err) { toast(err.message); }
+  }
   else if (a === "rate") {
     try { await rpc("deli_rate", { p_stars: Number(v), p_code: el.dataset.code }); toast("Thanks for rating!"); lastSig = ""; render(true); } catch (err) { toast(err.message); }
   }
@@ -1265,7 +1271,11 @@ $app.addEventListener("click", async (e) => {
   else if (a === "refresh") loadDispatch();
   else if (a === "adddisp") {
     const em = document.getElementById("tdE").value.trim(); if (!em.includes("@")) return toast("Type their email");
-    try { await rpc("deli_staff_add_dispatcher", { p_op: dispatch.op, p_email: em, p_name: document.getElementById("tdN").value }); toast("Dispatcher added. They can sign in with that email."); loadDispatch(); } catch (err) { toast(err.message); }
+    try { await rpc("deli_staff_add_dispatcher", { p_op: dispatch.op, p_email: em, p_name: document.getElementById("tdN").value, p_password: document.getElementById("tdP").value || null }); toast("Dispatcher added. They can sign in with that email and password."); loadDispatch(); } catch (err) { toast(err.message); }
+  }
+  else if (a === "disppw") {
+    const pw = document.getElementById("dp-" + id).value;
+    try { await rpc("deli_staff_set_dispatcher_password", { p_op: dispatch.op, p_email: id, p_password: pw }); document.getElementById("dp-" + id).value = ""; toast("New password saved"); } catch (err) { toast(err.message); }
   }
   else if (a === "deldisp") {
     if (!twice("dd" + id, "Tap Remove again to remove this dispatcher")) return;
@@ -1348,7 +1358,7 @@ $app.addEventListener("click", async (e) => {
   }
   else if (a === "opstaff") {
     const em = document.getElementById("op-staff-" + id).value.trim();
-    try { await rpc("deli_owner_add_staff", { p_op: id, p_email: em }); toast("Staff added. Make sure they have a login in Supabase Authentication."); loadDispatch(); } catch (err) { toast(err.message); }
+    try { await rpc("deli_owner_add_staff_login", { p_op: id, p_email: em, p_password: document.getElementById("op-staffp-" + id).value || null }); toast("Staff added. They can sign in with that email and password."); loadDispatch(); } catch (err) { toast(err.message); }
   }
   else if (a === "mimgdel") {
     if (!twice("mid" + id, "Tap again to remove the photo")) return;
