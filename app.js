@@ -426,7 +426,8 @@ function vDispatch() {
     <button class="btn btn-green" data-act="login">Sign in</button></div></div>`;
   if (D.role === undefined) return `<div class="screen"><div class="pad"><div class="h1">Dispatch</div><div class="small">Loading…</div></div></div>`;
   const DP = D.role === "dispatcher";
-  const tabsHtml = (DP ? ["orders"] : ["orders", "customers", "riders", "merchants", "agents", "places", "team", "settings"].concat(D.isSuper ? ["operators"] : [])).map((t) => `<button class="chip ${D.tab === t ? "on" : ""}" data-act="dtab" data-v="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("");
+  const tabsHtml = (DP ? ["orders"] : ["orders", "customers", "riders", "merchants", "agents", "places", "team"].concat(D.isSuper ? ["settings", "operators"] : [])).map((t) => `<button class="chip ${D.tab === t ? "on" : ""}" data-act="dtab" data-v="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("");
+  if (D.tab === "settings" && !D.isSuper) D.tab = "orders";
   let body = "";
   if (D.tab === "orders") {
     const active = D.orders.filter((o) => !["delivered", "cancelled"].includes(o.status));
@@ -1385,6 +1386,7 @@ $app.addEventListener("click", async (e) => {
   else if (a === "rtrust") { await sb.from("deli_riders").update({ trusted: v === "1" }).eq("id", id); loadDispatch(); }
   else if (a === "ractive") { await sb.from("deli_riders").update({ active: v === "1" }).eq("id", id); loadDispatch(); }
   else if (a === "savesettings") {
+    if (!dispatch.isSuper) return toast("Only Urunji can change prices and settings.");
     const keys = ["fee_delivery", "fee_errand", "fee_ride", "fee_service", "cash_limit_new", "day_pass", "merchant_fee", "merchant_due_days", "merchant_grace_days", "pay_to_mtn", "pay_to_airtel", "pay_to_zamtel"];
     const rows = keys.map((k) => ({ operator_id: dispatch.op, key: k, value: document.getElementById("st-" + k).value.trim() }));
     for (const r of rows.slice(0, 9)) if (!(Number(r.value) >= 0) || r.value === "") return toast("Prices and days must be numbers");
