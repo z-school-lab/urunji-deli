@@ -122,6 +122,15 @@ const rpc = async (fn, args) => {
   return data;
 };
 
+const right9 = (p) => String(p || "").replace(/\D/g, "").slice(-9);
+const lipilaCall = async (body) => {
+  if (!CFG.SUPABASE_URL) throw new Error("The app is not connected yet. Please try again later.");
+  const r = await fetch(CFG.SUPABASE_URL + "/functions/v1/lipila", { method: "POST", headers: { "Content-Type": "application/json", apikey: CFG.SUPABASE_ANON_KEY, Authorization: "Bearer " + CFG.SUPABASE_ANON_KEY }, body: JSON.stringify(body) });
+  let j = {}; try { j = await r.json(); } catch {}
+  if (!r.ok || j.error) throw new Error(j.error || "Payment service is busy. Please try again.");
+  return j;
+};
+
 /* ---------- shared pieces ---------- */
 const tabs = (on) => `<nav class="tabs">
   <a href="#/home" class="${on === "home" ? "on" : ""}">${ic("home")}Home</a>
@@ -532,7 +541,7 @@ function vDispatch() {
         ${(g.credits || []).length ? `<div class="sec" style="margin-top:4px">Bonuses</div>${g.credits.map((c) => `<div class="rowline"><span>${c.kind === "rider" ? "Rider" : "Shop"}: ${esc(c.who || "")} · ${dt(c.created_at)}${c.voided ? " · cancelled" : ""}</span><span><b>${K(c.amount)}</b> ${c.voided ? "" : `<button class="btn btn-ghost btn-sm" style="color:#B3261E;border-color:#B3261E" data-act="gvoid" data-id="${c.id}">Cancel</button>`}</span></div>`).join("")}` : ""}</div>`; }).join("") || '<div class="small">No agents yet.</div>'}</div>`;
   } else if (D.tab === "merchants") {
     const billOf = {}; (D.bills || []).forEach((x) => { billOf[x.id] = x; });
-    body = `<div class="small">Customers pay the shop directly. Each delivered order adds ${K((D.settings.merchant_fee ?? 3))} to the shop's bill. When a shop pays you, tap <b>Record payment</b>. Shops that stay unpaid are hidden from customers automatically.</div>
+    body = `<div class="small">Customers pay the shop directly. Each delivered order adds ${K((D.settings.merchant_fee ?? 3))} to the shop's bill. New shops pay a one-time ${K(D.settings.merchant_joining_fee ?? 50)} joining payment and stay hidden until it is paid. Shops pay with the <b>Pay balance</b> button on their page (Lipila); those payments are recorded automatically and marked <b>Paid by Lipila</b>. If a shop pays you another way, tap <b>Record payment</b>. A shop with any fee unpaid for more than ${esc(Number(D.settings.merchant_due_days ?? 5) + Number(D.settings.merchant_grace_days ?? 2))} days is hidden from customers automatically.</div>
       <div class="d-order" style="margin-top:12px"><div class="sec">Add a shop</div><div class="d-row"><input class="input d-input" id="nmN" placeholder="Shop name" style="flex:1;min-width:140px"><input class="input d-input" id="nmP" placeholder="Phone" style="flex:1;min-width:120px"></div>
         <div class="d-row"><select class="input d-input" id="nmC" style="flex:1"><option value="grocery">Groceries</option><option value="bakery">Cakes &amp; bakery</option><option value="food">Food &amp; takeaways</option><option value="other">Other</option></select><input class="input d-input" id="nmA" placeholder="Address / landmark" style="flex:2;min-width:140px"></div>
         <div class="d-row"><input class="input d-input" id="nmI" inputmode="numeric" maxlength="6" placeholder="Login PIN (4-6 digits)" style="flex:1;min-width:140px"></div>
@@ -542,17 +551,17 @@ function vDispatch() {
         <div class="d-row"><div class="stile" style="width:64px;height:64px;background:${(CAT[m.category] || CAT.other).bg};color:${(CAT[m.category] || CAT.other).fg}">${safeImg(m.image_url) ? `<img src="${esc(safeImg(m.image_url))}" alt="">` : ic((CAT[m.category] || CAT.other).icon, (CAT[m.category] || CAT.other).fg, 28)}</div>
           <label class="btn btn-ghost btn-sm" style="cursor:pointer">${safeImg(m.image_url) ? "Change photo" : "Add photo"}<input type="file" accept="image/*" data-file="mimg" data-id="${m.id}" hidden></label>${safeImg(m.image_url) ? `<button class="btn btn-ghost btn-sm" style="color:#B3261E;border-color:#B3261E" data-act="mimgdel" data-id="${m.id}">Remove photo</button>` : ""}</div>
         <div class="t2">Customers pay: ${esc(m.pay_number || m.phone || "")} ${m.pay_network ? "(" + esc(PAY_NAME[m.pay_network]) + ")" : ""}${m.pay_number ? "" : " (shop has not set a number)"}</div>
-        <div class="d-row"><span class="badge">${bl.orders || 0} delivered</span><span class="badge">Fees ${K(bl.fees)}</span><span class="badge">Paid ${K(bl.paid)}</span><span class="badge ${bl.owed > 0 ? "o" : ""}">Owes ${K(bl.owed)}</span>${bl.hidden ? '<span class="badge" style="background:#B3261E;color:#fff">Hidden: unpaid</span>' : bl.overdue > 0 ? '<span class="badge o">Overdue ' + K(bl.overdue) + "</span>" : ""}</div>
-        ${bl.owed > 0 ? `<div class="d-row"><input class="input d-input" id="mfa-${m.id}" inputmode="decimal" value="${esc(bl.owed)}" style="width:90px"><input class="input d-input" id="mfn-${m.id}" placeholder="Note e.g. MTN ref" style="flex:1;min-width:110px"><button class="btn btn-orange btn-sm" data-act="mfeepaid" data-id="${m.id}">Record payment</button></div>` : ""}
-        ${(bo.payments || []).length ? `<div class="small">${bo.payments.map((p) => `<div class="rowline"><span>${p.created_at ? new Date(p.created_at).toLocaleDateString("en-GB") : ""} · ${esc(p.note || "payment")}${p.voided ? " · cancelled" : ""}</span><span><b>${K(p.amount)}</b> ${p.voided ? "" : `<button class="btn btn-ghost btn-sm" style="color:#B3261E;border-color:#B3261E" data-act="mfeevoid" data-id="${p.id}">Cancel</button>`}</span></div>`).join("")}</div>` : ""}
-        <div class="d-row">${m.approved === false ? `<button class="btn btn-green btn-sm" data-act="mapprove" data-id="${m.id}">Approve</button>` : ""}<button class="btn btn-ghost btn-sm" data-act="mfeat" data-id="${m.id}" data-v="${m.featured ? 0 : 1}">${m.featured ? "Unfeature" : "Feature"}</button><button class="btn btn-ghost btn-sm" data-act="mactive" data-id="${m.id}" data-v="${m.active ? 0 : 1}">${m.active ? "Switch off" : "Switch on"}</button></div>
+        <div class="d-row"><span class="badge">${bl.orders || 0} delivered</span><span class="badge">Fees ${K(bl.fees)}</span><span class="badge">Paid ${K(bl.paid)}</span><span class="badge ${bl.owed > 0 ? "o" : ""}">Owes ${K(bl.owed)}</span>${bl.joining_exempt ? '<span class="badge g">Founding shop: no joining payment</span>' : bl.joining_due > 0 ? '<span class="badge o">Joining ' + K(bl.joining_due) + " unpaid</span>" : '<span class="badge">Joining paid</span>'}${bl.hidden ? `<span class="badge" style="background:#B3261E;color:#fff">Hidden: ${bl.joining_due > 0 && !bl.hidden_fees ? "joining payment" : "unpaid"}</span>` : bl.overdue > 0 ? '<span class="badge o">Overdue ' + K(bl.overdue) + "</span>" : ""}</div>
+        ${bl.balance > 0 ? `<div class="d-row"><input class="input d-input" id="mfa-${m.id}" inputmode="decimal" value="${esc(bl.balance)}" style="width:90px"><input class="input d-input" id="mfn-${m.id}" placeholder="Note e.g. MTN ref" style="flex:1;min-width:110px"><button class="btn btn-orange btn-sm" data-act="mfeepaid" data-id="${m.id}">Record payment</button></div>` : ""}
+        ${(bo.payments || []).length ? `<div class="small">${bo.payments.map((p) => `<div class="rowline"><span>${p.created_at ? new Date(p.created_at).toLocaleDateString("en-GB") : ""} ${p.method === "lipila" ? '<span class="badge" style="background:#1B6B35;color:#fff">Paid by Lipila</span>' : '<span class="badge g">Recorded by staff</span>'} ${p.kind === "joining" ? "Joining payment" : "Fees"}${p.method === "lipila" ? "" : p.note ? " · " + esc(p.note) : ""}${p.voided ? " · cancelled" : ""}</span><span><b>${K(p.amount)}</b> ${p.voided ? "" : `<button class="btn btn-ghost btn-sm" style="color:#B3261E;border-color:#B3261E" data-act="mfeevoid" data-id="${p.id}">Cancel</button>`}</span></div>`).join("")}</div>` : ""}
+        <div class="d-row">${m.approved === false ? `<button class="btn btn-green btn-sm" data-act="mapprove" data-id="${m.id}">Approve</button>` : ""}<button class="btn btn-ghost btn-sm" data-act="mexempt" data-id="${m.id}" data-v="${bl.joining_exempt ? 0 : 1}">${bl.joining_exempt ? "Charge joining payment" : "No joining payment"}</button><button class="btn btn-ghost btn-sm" data-act="mfeat" data-id="${m.id}" data-v="${m.featured ? 0 : 1}">${m.featured ? "Unfeature" : "Feature"}</button><button class="btn btn-ghost btn-sm" data-act="mactive" data-id="${m.id}" data-v="${m.active ? 0 : 1}">${m.active ? "Switch off" : "Switch on"}</button></div>
         <div class="d-row"><input class="input d-input" id="mp-${m.id}" inputmode="numeric" maxlength="6" placeholder="New PIN" style="width:110px"><button class="btn btn-ghost btn-sm" data-act="mpin" data-id="${m.id}">Set PIN</button></div></div>`; }).join("") || '<div class="small">No shops yet.</div>'}</div>`;
   } else {
     const s = D.settings;
     const f = (k, l) => `<div><label class="lbl">${l}</label><input class="input d-input" id="st-${k}" value="${esc(s[k] ?? "")}"></div>`;
     const g3 = (k, l, def) => `<div><label class="lbl">${l}</label><input class="input d-input" id="st-${k}" value="${esc(s[k] ?? def)}"></div>`;
     body = `<div class="d-order"><div class="sec">Prices (Kwacha)</div>${f("fee_delivery", "Delivery fee")}${f("fee_errand", "Errand fee")}${f("fee_ride", "Ride fare")}${f("fee_service", "Service fee")}${f("cash_limit_new", "Cash limit for new customers (K)")}${f("day_pass", "Rider day pass (K)")}
-      <div class="sec" style="margin-top:8px">Shop fee (paid by shops)</div>${g3("merchant_fee", "Fee per delivered order (K)", 3)}${g3("merchant_due_days", "Shop pays within (days)", 7)}${g3("merchant_grace_days", "Extra days before the shop is hidden", 3)}
+      <div class="sec" style="margin-top:8px">Shop fee (paid by shops)</div>${g3("merchant_fee", "Fee per delivered order (K)", 3)}${g3("merchant_due_days", "Shop pays within (days)", 5)}${g3("merchant_grace_days", "Extra days before the shop is hidden", 2)}${g3("merchant_joining_fee", "Joining payment for new shops (K)", 50)}
       <div class="sec" style="margin-top:8px">Where customers send money</div>${f("pay_to_mtn", "MTN MoMo number")}${f("pay_to_airtel", "Airtel Money number")}${f("pay_to_zamtel", "Zamtel Kwacha number")}
       <button class="btn btn-green" data-act="savesettings">Save settings</button></div>`;
   }
@@ -676,7 +685,7 @@ function vMerchant() {
   if (!M.token) {
     const reg = M.mode === "register";
     return `<div class="screen"><div class="pad">${topbar(reg ? "Register your shop" : "Shop sign-in", "#/shops")}
-      <div class="note green">${ic("shop", "#1B6B35")}<div>${reg ? "Sell on " + OP.name + ". We will call you to approve your shop." : "Sign in with your shop phone number and PIN."}</div></div>
+      <div class="note green">${ic("shop", "#1B6B35")}<div>${reg ? "Sell on " + OP.name + ". We will call you to approve your shop. After approval, sign in and pay the one-time K50 joining payment by mobile money, and your shop goes live." : "Sign in with your shop phone number and PIN."}</div></div>
       ${reg ? '<input class="input" id="mName" placeholder="Shop name" autocomplete="organization">' : ""}
       <input class="input" id="mPhone" inputmode="tel" placeholder="Shop phone number" autocomplete="tel">
       ${reg ? `<select class="input" id="mCat"><option value="grocery">Groceries</option><option value="bakery">Cakes &amp; bakery</option><option value="food">Food &amp; takeaways (shawarma, chicken...)</option><option value="other">Other</option></select><input class="input" id="mAddr" placeholder="Shop address or landmark">` : ""}
@@ -709,9 +718,16 @@ function vMerchant() {
     };
     const bl = d.bill || {}, pt = d.pay_to || {};
     const ptxt = ["mtn", "airtel", "zamtel"].filter((k) => pt[k]).map((k) => PAY_NAME[k] + " " + pt[k]).join(" · ") || "the number we give you";
-    const billBox = bl.hidden ? `<div class="note orange" style="border:2px solid #B3261E"><div><b style="color:#B3261E">Your shop is hidden from customers.</b> ${K(bl.overdue)} of our fees is unpaid. Pay to ${esc(ptxt)} (reference: ${esc(me.name)}). Your shop shows again once staff record your payment.</div></div>`
-      : bl.overdue > 0 ? `<div class="note orange"><div><b>${K(bl.overdue)} is due now.</b> Pay to ${esc(ptxt)} (reference: ${esc(me.name)}). If it stays unpaid for ${esc(bl.grace_days)} more days, your shop is hidden from customers.</div></div>`
-      : bl.owed > 0 ? `<div class="note blue"><div>Our fee so far: <b>${K(bl.owed)}</b> (${K(bl.rate)} per delivered order). Pay it within ${esc(bl.due_days)} days of each delivery to ${esc(ptxt)}, reference: ${esc(me.name)}.</div></div>` : "";
+    const lp = d.lipila || null, lpWait = lp && lp.status === "pending" && Date.now() - new Date(lp.created_at).getTime() < 30 * 60000;
+    const bal = Number(bl.balance || 0), jdue = Number(bl.joining_due || 0);
+    const hideDay = bl.hide_at ? new Date(bl.hide_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "";
+    const payBox = bal > 0 ? (lpWait
+      ? `<div class="d-row" style="align-items:center"><div class="spin" style="width:20px;height:20px;margin:0"></div><div class="small"><b>Check your phone (${esc(lp.phone)}).</b> Enter your mobile money PIN to pay ${K(lp.amount)}. This page updates by itself once the payment goes through.</div></div><button class="btn btn-ghost btn-sm" data-act="mpaycheck">I have paid. Check now</button>`
+      : `${lp && lp.status === "failed" ? '<div class="small" style="color:#B3261E">The last payment did not go through. Please try again.</div>' : ""}<label class="lbl">Mobile money number to pay from</label><div class="d-row"><input class="input d-input" id="mpbPhone" inputmode="tel" placeholder="e.g. 0977123456" value="${esc(M.payPhone || me.pay_number || me.phone || "")}" style="flex:1;min-width:140px"><button class="btn btn-green btn-sm" data-act="mpaybal">Pay balance ${K(Math.ceil(bal))}</button></div><div class="small">You get a prompt on this phone. Enter your PIN to approve. MTN, Airtel and Zamtel all work.</div>`) : "";
+    const billBox = jdue > 0 ? `<div class="note orange" style="border:2px solid #B3261E"><div><b style="color:#B3261E">Your shop is not shown to customers yet.</b> New shops pay a one-time joining payment of ${K(bl.joining_fee)}${bal > jdue ? ` (plus ${K(bal - jdue)} of fees)` : ""}. Your shop shows as soon as it is paid.${payBox}</div></div>`
+      : bl.hidden ? `<div class="note orange" style="border:2px solid #B3261E"><div><b style="color:#B3261E">Your shop is hidden from customers.</b> Some of our fees have been unpaid for more than ${esc(Number(bl.due_days) + Number(bl.grace_days))} days. Your balance is <b>${K(bal)}</b>. Your shop shows again as soon as you pay.${payBox}</div></div>`
+      : bl.overdue > 0 ? `<div class="note orange"><div><b>${K(bl.overdue)} is due now</b> (balance ${K(bal)}).${hideDay ? ` Pay by ${esc(hideDay)} or your shop is hidden from customers.` : ""}${payBox}</div></div>`
+      : bal > 0 ? `<div class="note blue"><div>Our fee so far: <b>${K(bal)}</b> (${K(bl.rate)} per delivered order).${hideDay ? ` Pay by ${esc(hideDay)} to stay visible to customers.` : ""}${payBox}</div></div>` : "";
     const noPay = !me.pay_number ? `<div class="note orange"><div><b>Add the number customers pay you on.</b> Open the <b>My shop</b> tab. Until you do, customers are shown your shop phone number.</div></div>` : "";
     body = `${billBox}${noPay}<div class="sec">New and active (${live.length})</div>${live.map(card).join("") || '<div class="small">No orders right now. This page updates by itself.</div>'}
       <div class="sec" style="margin-top:6px">Earlier</div>${past.map(card).join("") || '<div class="small">Nothing yet.</div>'}`;
@@ -731,7 +747,7 @@ function vMerchant() {
         <input class="input d-input" id="msPay" inputmode="tel" placeholder="e.g. 0977123456" value="${esc(me.pay_number || "")}">
         <select class="input d-input" id="msNet"><option value="">Which network?</option>${["mtn", "airtel", "zamtel"].map((k) => `<option value="${k}" ${me.pay_network === k ? "selected" : ""}>${PAY_NAME[k]}</option>`).join("")}</select>
         <button class="btn btn-green btn-sm" data-act="mpaysave">Save number</button></div>
-      <div class="small">Our fee is ${K((d.bill || {}).rate)} for each delivered order. You keep all the money from your items. Call us on ${esc(OP.phone)} to change your shop name, phone or photo.</div>
+      <div class="small">Our fee is ${K((d.bill || {}).rate)} for each delivered order. Fees unpaid for more than ${esc(Number((d.bill || {}).due_days || 5) + Number((d.bill || {}).grace_days || 2))} days hide your shop until you pay. You keep all the money from your items. Call us on ${esc(OP.phone)} to change your shop name, phone or photo.</div>
       <button class="btn btn-ghost" data-act="mlogout">Sign out</button>`;
   }
   return `<div class="screen"><div class="hhead"><div class="brand"><div class="tile">${brandImg()}</div><b>Shop</b></div>
@@ -745,7 +761,14 @@ async function loadMerchant(keepFocus) {
   if (!M.token) return;
   if (keepFocus && $app.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
   try {
-    const d = await rpc("deli_merchant_data", { p_token: M.token });
+    let d = await rpc("deli_merchant_data", { p_token: M.token });
+    const lp = d && d.lipila;
+    if (lp && lp.status === "pending" && Date.now() - new Date(lp.created_at).getTime() < 30 * 60000 && Date.now() - (M.lpChecked || 0) > 20000) {
+      M.lpChecked = Date.now();
+      try { const c = await lipilaCall({ action: "check", token: M.token }); if ((c.results || []).some((x) => x.status !== "pending")) d = await rpc("deli_merchant_data", { p_token: M.token }); } catch {}
+    }
+    const was = M.data && M.data.lipila;
+    if (was && was.status === "pending" && d && d.lipila && d.lipila.reference === was.reference && d.lipila.status !== "pending") toast(d.lipila.status === "successful" ? "Payment received. Thank you!" : "The payment did not go through");
     if (d && d.error) { M.token = null; M.data = null; store.set("mtoken", null); toast("Please sign in again"); } else M.data = d;
   } catch (e) { toast(e.message); }
   if (location.hash.startsWith("#/merchant")) render(true);
@@ -1196,8 +1219,20 @@ $app.addEventListener("click", async (e) => {
   else if (a === "mregister") {
     try {
       await rpc("deli_merchant_register", { p_name: document.getElementById("mName").value, p_phone: document.getElementById("mPhone").value, p_category: document.getElementById("mCat").value, p_address: document.getElementById("mAddr").value, p_pin: document.getElementById("mPin").value, p_op: OP.id });
-      M.mode = "login"; render(true); toast("Thanks! We will call you once your shop is approved.");
+      M.mode = "login"; render(true); toast("Thanks! We will call you once your shop is approved. Then sign in to pay the K50 joining payment.");
     } catch (err) { toast(err.message); }
+  }
+  else if (a === "mpaybal") {
+    const ph = (document.getElementById("mpbPhone") || {}).value || "";
+    if (right9(ph).length < 9) return toast("Enter the mobile money number to pay from");
+    M.payPhone = ph.trim();
+    if (!twice("mpb", "Tap again to send the payment request to " + ph.trim())) return;
+    try { await lipilaCall({ action: "pay", token: M.token, phone: ph.trim() }); toast("Request sent. Check your phone and enter your PIN."); loadMerchant(); } catch (err) { toast(err.message); loadMerchant(); }
+  }
+  else if (a === "mpaycheck") {
+    try { await lipilaCall({ action: "check", token: M.token }); } catch (err) { toast(err.message); }
+    await loadMerchant(); const st = M.data && M.data.lipila && M.data.lipila.status;
+    toast(st === "successful" ? "Payment received. Thank you!" : st === "failed" ? "The payment did not go through" : "Not confirmed yet. Wait a moment and try again.");
   }
   else if (a === "mlogout") { M.token = null; M.data = null; store.set("mtoken", null); render(); }
   else if (a === "mtab") { M.tab = v; render(true); }
@@ -1379,6 +1414,10 @@ $app.addEventListener("click", async (e) => {
     if (!twice("mfp" + id, "Tap again to record this payment")) return;
     try { await rpc("deli_staff_merchant_payment", { p_merchant: id, p_amount: amt, p_note: document.getElementById("mfn-" + id).value.trim() || null }); toast("Payment recorded"); shopsData = null; loadDispatch(); } catch (err) { toast(err.message); }
   }
+  else if (a === "mexempt") {
+    if (!twice("mex" + id, v === "1" ? "Tap again: this shop will not pay the joining payment" : "Tap again: this shop must pay the joining payment")) return;
+    try { await rpc("deli_staff_set_merchant_exempt", { p_merchant: id, p_exempt: v === "1" }); toast("Saved"); shopsData = null; loadDispatch(); } catch (err) { toast(err.message); }
+  }
   else if (a === "mfeevoid") {
     if (!twice("mfv" + id, "Tap again to cancel this payment")) return;
     try { await rpc("deli_staff_void_merchant_payment", { p_id: id }); toast("Payment cancelled"); shopsData = null; loadDispatch(); } catch (err) { toast(err.message); }
@@ -1387,9 +1426,9 @@ $app.addEventListener("click", async (e) => {
   else if (a === "ractive") { await sb.from("deli_riders").update({ active: v === "1" }).eq("id", id); loadDispatch(); }
   else if (a === "savesettings") {
     if (!dispatch.isSuper) return toast("Only Urunji can change prices and settings.");
-    const keys = ["fee_delivery", "fee_errand", "fee_ride", "fee_service", "cash_limit_new", "day_pass", "merchant_fee", "merchant_due_days", "merchant_grace_days", "pay_to_mtn", "pay_to_airtel", "pay_to_zamtel"];
+    const keys = ["fee_delivery", "fee_errand", "fee_ride", "fee_service", "cash_limit_new", "day_pass", "merchant_fee", "merchant_due_days", "merchant_grace_days", "merchant_joining_fee", "pay_to_mtn", "pay_to_airtel", "pay_to_zamtel"];
     const rows = keys.map((k) => ({ operator_id: dispatch.op, key: k, value: document.getElementById("st-" + k).value.trim() }));
-    for (const r of rows.slice(0, 9)) if (!(Number(r.value) >= 0) || r.value === "") return toast("Prices and days must be numbers");
+    for (const r of rows.slice(0, 10)) if (!(Number(r.value) >= 0) || r.value === "") return toast("Prices and days must be numbers");
     const { error } = await sb.from("deli_settings").upsert(rows, { onConflict: "operator_id,key" });
     error ? toast(error.message) : (toast("Saved"), loadFees(), loadDispatch());
   }
