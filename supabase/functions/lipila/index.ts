@@ -18,15 +18,33 @@ const cors = {
 };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
-async function lipila(path: string, init: RequestInit = {}) {
-  const res = await fetch(BASE + path, {
-    ...init,
-    headers: { accept: "application/json", "Content-Type": "application/json", "x-api-key": KEY, ...(init.headers ?? {}) },
-  });
-  const text = await res.text();
+// Lipila refuses requests from Supabase's servers, so when a relay is set up the call goes through
+// the Urunji Deli Vercel site (api/lipila-relay.js), which holds the Lipila key.
+const RELAY_URL = (Deno.env.get("LIPILA_RELAY_URL") ?? "https://mb-deli.urunji.com/api/lipila-relay").trim();
+const RELAY_SECRET = (Deno.env.get("LIPILA_RELAY_SECRET") ?? "").trim();
+
+async function lipila(path: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}) {
+  let status: number, text: string;
+  if (RELAY_SECRET) {
+    const res = await fetch(RELAY_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-relay-secret": RELAY_SECRET },
+      body: JSON.stringify({ method: init.method ?? "GET", path, body: init.body ? JSON.parse(init.body) : null, callbackUrl: init.headers?.callbackUrl ?? null }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) { status = 0; text = JSON.stringify({ message: "Relay " + res.status + ": " + (j.error ?? "") }); }
+    else { status = Number(j.status) || 0; text = String(j.text ?? ""); }
+  } else {
+    const res = await fetch(BASE + path, {
+      method: init.method ?? "GET",
+      headers: { accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}), "x-api-key": KEY, ...(init.headers ?? {}) },
+      body: init.body,
+    });
+    status = res.status; text = await res.text();
+  }
   let body: any = null;
   try { body = JSON.parse(text); } catch { body = { message: text.slice(0, 300) }; }
-  return { ok: res.ok, status: res.status, body };
+  return { ok: status >= 200 && status < 300, status, body };
 }
 
 // Ask Lipila for the real status of one reference and store it.
@@ -62,24 +80,27 @@ Deno.serve(async (req) => {
     return json({ ok: true });
   }
 
-  if (!KEY) return json({ error: "Online payment is not set up yet. Please call us." }, 500);
+  if (!KEY && !RELAY_SECRET) return json({ error: "Online payment is not set up yet. Please call us." }, 500);
 
   if (body.action === "pay") {
     const { data: s, error } = await db.rpc("deli_lipila_start", { p_token: String(body.token ?? ""), p_phone: body.phone ? String(body.phone) : null });
     if (error) return json({ error: error.message }, 400);
-    const r = await lipila("/api/v1/collections/mobile-money", {
-      method: "POST",
-      headers: { callbackUrl: CALLBACK },
-      body: JSON.stringify({
-        referenceId: s.reference, amount: Number(s.amount), currency: "ZMW", accountNumber: s.phone,
-        narration: (s.joining ? "Urunji Deli joining + fees " : "Urunji Deli shop fees ") + String(s.shop).slice(0, 40),
-      }),
+    const payload = JSON.stringify({
+      referenceId: s.reference, amount: Number(s.amount), currency: "ZMW", accountNumber: s.phone,
+      narration: (s.joining ? "Urunji Deli joining + fees " : "Urunji Deli shop fees ") + String(s.shop).slice(0, 40),
     });
+    let r = await lipila("/api/v1/collections/mobile-money", { method: "POST", headers: { callbackUrl: CALLBACK }, body: payload });
+    // A 401 means Lipila sent nothing, so retrying once without the callback address cannot charge twice.
+    // The merchant page re-checks the status itself, so the callback is optional.
+    let noCallback = false;
+    if (r.status === 401) { r = await lipila("/api/v1/collections/mobile-money", { method: "POST", body: payload }); noCallback = true; }
     const st = String(r.body?.status ?? r.body?.data?.status ?? "").toLowerCase();
     if (!r.ok || st === "failed") {
-      await db.rpc("deli_lipila_update", { p_ref: s.reference, p_status: "Failed", p_identifier: null, p_amount: null, p_message: r.body?.message ?? `Lipila ${r.status}`, p_raw: r.body });
-      return json({ error: "The payment request could not be sent: " + (r.body?.message ?? "please try again") }, 502);
+      const why = String(r.body?.message || r.body?.error || r.body?.title || "").slice(0, 200);
+      await db.rpc("deli_lipila_update", { p_ref: s.reference, p_status: "Failed", p_identifier: null, p_amount: null, p_message: `Lipila ${r.status}${noCallback ? " (also without callback)" : ""}${why ? ": " + why : ""}`, p_raw: { http: r.status, body: r.body } });
+      return json({ error: "The payment request could not be sent" + (why ? ": " + why : ` (code ${r.status})`) + ". Please try again or call us." }, 502);
     }
+    if (noCallback) await db.rpc("deli_lipila_update", { p_ref: s.reference, p_status: "", p_identifier: null, p_amount: null, p_message: "Sent without callback (Lipila refused our callback address)", p_raw: null });
     return json({ ok: true, reference: s.reference, amount: s.amount, phone: s.phone });
   }
 
